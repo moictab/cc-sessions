@@ -701,6 +701,8 @@ span.peer { color: var(--muted); font-weight: 500; }
 /* ---------- Administrator sessions ---------- */
 :root { --admin: #f0717a; }
 .admin-mark { display: inline-flex; flex: none; align-self: center; color: var(--admin); }
+.agy-mark { flex: none; align-self: center; font-size: 9.5px; font-weight: 600; line-height: 1; letter-spacing: .02em; padding: 2px 4px; border-radius: 3px; border: 1px solid currentColor; color: var(--muted, #8a93a6); opacity: .9; }
+.agy-mark[hidden] { display: none; }
 .admin-mark[hidden], .tb-admin[hidden] { display: none; }
 .admin-mark svg { width: 12px; height: 12px; stroke-width: 1.7; fill: color-mix(in srgb, var(--admin) 22%, transparent); }
 

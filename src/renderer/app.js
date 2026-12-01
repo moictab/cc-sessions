@@ -346,7 +346,7 @@
     //         ● status · detail
     //         path (only when the folder isn't named like the session)
     const row = el('div', 'sess-row');
-    row.append(el('span', 'sess-name'), adminMark(), reminderMark(), el('span', 'sess-time'), el('kbd', 'sess-key'));
+    row.append(el('span', 'sess-name'), adminMark(), agyMark(), reminderMark(), el('span', 'sess-time'), el('kbd', 'sess-key'));
     const status = el('div', 'sess-status');
     status.append(el('span', 'dot'), el('span', 'sess-detail'));
     li.append(el('span', 'mono'), row, status, el('div', 'sess-path'));
@@ -388,7 +388,7 @@
     pane.dataset.id = id;
 
     const head = el('div', 'pane-head');
-    head.append(el('span', 'dot'), el('span', 'mono'), el('span', 'pane-name'), adminMark(), reminderMark(), el('span', 'pane-state'));
+    head.append(el('span', 'dot'), el('span', 'mono'), el('span', 'pane-name'), adminMark(), agyMark(), reminderMark(), el('span', 'pane-state'));
     head.addEventListener('click', () => setActive(id));
 
     const banner = el('div', 'pane-banner');
@@ -451,6 +451,8 @@
     $('.sess-name', e.item).textContent = v.name;
     $('.admin-mark', e.item).hidden = !v.admin;
     $('.pane-head .admin-mark', e.pane).hidden = !v.admin;
+    $('.agy-mark', e.item).hidden = v.kind !== 'agy';
+    $('.pane-head .agy-mark', e.pane).hidden = v.kind !== 'agy';
     setReminderMark($('.rem-mark', e.item), v);
     setReminderMark($('.pane-head .rem-mark', e.pane), v);
     $('.sess-time', e.item).textContent = ago(v.statusSince);
@@ -564,6 +566,14 @@
     s.hidden = true;
     s.title = t('admin.badgeTitle');
     s.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.75 3 3.6v3.9c0 3.1 2.1 5.3 5 6.25 2.9-.95 5-3.15 5-6.25V3.6z"/></svg>';
+    return s;
+  }
+
+  /** "agy" next to the name of an agy session (Antigravity CLI, Google's agent). */
+  function agyMark() {
+    const s = el('span', 'agy-mark', 'agy');
+    s.hidden = true;
+    s.title = t('agy.badgeTitle');
     return s;
   }
 
@@ -903,7 +913,7 @@
       m.append(
         menuSep(),
         menuItem(t('menu.rename'), () => { setActive(id); startRename(); }),
-        menuItem(t('menu.runAsAdmin'), () => confirmAdmin(id, !e.view.admin), { checked: !!e.view.admin }),
+        ...(e.view.kind === 'agy' ? [] : [menuItem(t('menu.runAsAdmin'), () => confirmAdmin(id, !e.view.admin), { checked: !!e.view.admin })]),
         menuItem(t('menu.restart'), () => confirmRestart(id)),
         menuItem(t('menu.remove'), () => confirmClose(id), { danger: true }),
       );
@@ -1895,6 +1905,18 @@
       setActive(view.id);
     };
 
+    // An agy session (Antigravity CLI) in the same folder: it only starts once the app has checked
+    // its guard (the reason shows on the session if it doesn't).
+    const startAgy = async () => {
+      if (!current) return;
+      const typed = nameInput && nameInput.value.trim();
+      const name = typed && typed !== uniqueName(basename(current.cwd)) ? typed : uniqueName(`${basename(current.cwd)} agy`);
+      const view = await api.createSession({ cwd: current.cwd, name, kind: 'agy', ...newTermSize() });
+      closeModal();
+      addSession(view);
+      setActive(view.id);
+    };
+
     const resume = async (c) => {
       if (c.openHere) { closeModal(); setActive(c.openHere); return; }
       if (c.openElsewhere) {
@@ -1925,7 +1947,10 @@
       nameInput.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); startNew(); } });
       const go = el('button', 'btn-primary', t('new.newConversation'));
       go.addEventListener('click', startNew);
-      row.append(label, nameInput, go);
+      const agy = el('button', 'btn-secondary', t('new.agy'));
+      agy.title = t('new.agyTitle');
+      agy.addEventListener('click', startAgy);
+      row.append(label, nameInput, go, agy);
       head.appendChild(row);
       const sub = el('div', 'conv-sub', t('new.resumeHeading'));
       const list = el('ul', 'conv-list');

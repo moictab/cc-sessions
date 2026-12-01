@@ -24,6 +24,10 @@ const { userDataDir } = require('./user-data');
 const { AdminHost } = require('./admin');
 const { DecisionLog, registryValue } = require('./decision-log');
 const { PeerCheck } = require('./peer-check');
+const { AgyBroker } = require('./agy-broker');
+const { AgyLink } = require('./agy-link');
+const { AgentMail } = require('./agent-mail');
+const { checkAgy, pipeName, places: agyPlacesFor } = require('./agy');
 const { REG, POWERSHELL } = require('./system-paths');
 
 // How Windows identifies the app (taskbar grouping, notifications, Start menu).
@@ -53,6 +57,7 @@ let hooks = null;
 let messages = null;
 let admin = null;
 let peers = null; // who opened a connection to the hook server (peer-check.js)
+let agyBroker = null; // the named pipe agy sessions reach the app through (agy-broker.js), started when one is needed
 let decisionsRegistry = null; // the copy of the decision record's head under HKCU (decision-log.js)
 let activeId = null;
 let allowClose = false;
@@ -496,7 +501,26 @@ async function boot() {
     // A word before the UAC prompt, so the user can tell it from one nobody announced.
     notice: (n) => send('admin:notice', n ? { text: t('admin.uacNotice', { name: n.name || '?' }) } : null),
   });
+  // agy sessions (Antigravity CLI, see agy.js). Tests (a data folder of their own) may point the
+  // checks at a folder of their own, with a stand-in for agy and its arguments.
+  const testing = !!process.env.CC_SESSIONS_USER_DATA;
+  const agyTest = testing && process.env.CC_SESSIONS_AGY_TEST ? process.env.CC_SESSIONS_AGY_TEST : null;
+  const agyPlaces = agyTest ? { home: path.join(agyTest, 'home'), localAppData: path.join(agyTest, 'local'), hooksDir: path.join(agyTest, 'hooks') } : {};
+  let agyArgs = [];
+  if (agyTest && process.env.CC_SESSIONS_AGY_ARGS) { try { agyArgs = JSON.parse(process.env.CC_SESSIONS_AGY_ARGS); } catch { agyArgs = []; } }
+  const agyPipe = pipeName(process.env.CC_SESSIONS_USER_DATA);
+  agyBroker = new AgyBroker({ pipe: agyPipe });
+  const mail = new AgentMail({ file: path.join(app.getPath('userData'), 'agent-mail.jsonl') });
   manager = new SessionManager({
+    agy: {
+      ready: () => agyBroker.start(),
+      check: (cwd) => checkAgy({ cwd, agyPath: settings.fresh().agy.path, ...agyPlaces }),
+      pipe: agyPipe,
+      gemini: agyPlacesFor(agyPlaces).gemini,
+      peers: () => settings.fresh().agy.peers,
+      args: agyArgs,
+    },
+    mail,
     claudePath: resolveClaude(),
     hooks,
     settingsDir: path.join(app.getPath('userData'), 'session-settings'),
@@ -507,6 +531,8 @@ async function boot() {
     auditors: () => settings.get().decisions.auditors,
   });
   mcp = createMcpHandler({ manager, version: app.getVersion() });
+  const relay = agyPlacesFor(agyPlaces);
+  new AgyLink({ broker: agyBroker, manager, mcp, relay: { node: relay.node, shim: relay.shim } }); // eslint-disable-line no-new
   messages = new MessageLog(
     path.join(app.getPath('userData'), 'messages.json'),
     resolvePeer,
@@ -565,6 +591,7 @@ app.on('second-instance', (_e, _argv, _cwd, data) => {
 app.on('window-all-closed', () => {
   if (hooks) hooks.close();
   if (peers) peers.stop();
+  if (agyBroker) agyBroker.stop();
   if (decisionsRegistry) decisionsRegistry.flushSync();
   app.quit();
 });
