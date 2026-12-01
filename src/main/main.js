@@ -514,7 +514,7 @@ async function boot() {
   manager = new SessionManager({
     agy: {
       ready: () => agyBroker.start(),
-      check: (cwd) => checkAgy({ cwd, agyPath: settings.fresh().agy.path, ...agyPlaces }),
+      check: (cwd) => checkAgy({ cwd, ...agyPlaces }),
       pipe: agyPipe,
       gemini: agyPlacesFor(agyPlaces).gemini,
       peers: () => settings.fresh().agy.peers,

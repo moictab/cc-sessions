@@ -51,11 +51,10 @@ function normalize(data) {
           .map((f) => f.trim().replace(/\\+$/, '')))].slice(0, 5)
         : [],
     },
-    // agy sessions (Antigravity CLI, see agy.js): where agy.exe is (empty: where its installer puts
-    // it), and the project folders of the Claude Code sessions they may exchange messages with.
-    // Only from this file, by hand: the interface can't change them (see update()).
+    // agy sessions (Antigravity CLI, see agy.js): the project folders of the Claude Code sessions they
+    // may exchange messages with. Only from this file, by hand: the interface can't change them (see
+    // update()). agy.exe itself is always where its installer puts it, the path the guard pins.
     agy: {
-      path: typeof agy.path === 'string' && /^[A-Za-z]:\\[^<>"|?*\x00-\x1f]*\.exe$/i.test(agy.path.trim()) ? agy.path.trim() : '',
       peers: Array.isArray(agy.peers)
         ? [...new Set(agy.peers.filter(absFolder).map((f) => f.trim().replace(/\\+$/, '')))].slice(0, 10)
         : [],

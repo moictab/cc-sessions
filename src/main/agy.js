@@ -13,12 +13,15 @@
 //     pins the sha256 of agy.exe, of agy's hooks.json and mcp_config.json (in that folder), of the guard's scripts
 //     and of our relay; every file in it must exist and match;
 //   - hooks.json runs nothing but files from that manifest, and has a PreToolUse hook for every tool
-//     (no matcher) that runs one of the guard's scripts; each of those passes its --selftest;
+//     (no matcher) that runs one of the guard's scripts; each of those passes its --selftest. Our relay
+//     is never in PreToolUse: it decides nothing, and agy may take an answer without a decision as a
+//     deny, or, with an allow, how it would weigh that against the guard's deny is not documented;
 //   - mcp_config.json starts our relay as the "cc-sessions" server;
 //   - no agy plugin is installed (a plugin can bring hooks and MCP servers of its own);
-//   - the project folder, and every folder above it, has no agy configuration in .agents\ or .agent\
-//     (hooks.json, mcp_config.json, settings.json, config…) that could change the global one;
-//     rules and skills (.md files) are fine;
+//   - the project folder, and every folder above it, has no agy configuration in .agents\, .agent\
+//     or .gemini\ (hooks.json, mcp_config.json, settings.json, config…) that could change the global
+//     one; rules and skills (.md files) are fine. Not the user's own ~\.gemini, the Antigravity
+//     editor's, which agy doesn't use here (ANTIGRAVITY_GEMINI_DIR);
 //   - agy's own settings don't let it run everything without asking.
 
 const fs = require('fs');
@@ -32,6 +35,8 @@ const HOOKS_DIR = path.join(PROGRAM_FILES, 'ClaudeCode', 'hooks');
 const NODE = path.join(PROGRAM_FILES, 'nodejs', 'node.exe');
 const MANIFEST = 'agy-guard.sha256';
 const SHIM = 'cc-sessions-agy-shim.js';
+// The events our relay may be in: status only, never PreToolUse (see above).
+const SHIM_EVENTS = new Set(['SessionStart', 'PreInvocation', 'PostToolUse', 'PostInvocation', 'Stop']);
 const SELFTEST_MS = 10000;
 const MAX_MANIFEST_LINES = 50;
 const EVENTS = new Set(['SessionStart', 'PreToolUse', 'PostToolUse', 'PreInvocation', 'PostInvocation', 'Stop']);
@@ -39,6 +44,26 @@ const ALL_TOOLS = new Set([undefined, null, '', '.*', '*']);
 // In a project's .agents\ (or .agent\): what would be configuration rather than rules or skills.
 const WORKSPACE_CONFIG = new Set(['hooks.json', 'mcp_config.json', 'settings.json', 'config.json', 'config', 'plugins']);
 const SCAN_LIMIT = 2000;
+// The sessions that never take part in agy's messages, whatever agy.peers says: the ones that approve
+// and run things with high rights on this PC (security, the host, the director). What comes from agy
+// is untrusted and may come from Google; a mistake in agy.peers must not reach them. By folder, with
+// the variables expanded where the app runs.
+const NEVER_MAIL = ['%USERPROFILE%\\repos\\seguridad', '%ProgramData%\\lenovo-legion\\lenovo-legion', '%USERPROFILE%\\director'];
+
+/** NEVER_MAIL, expanded: [folder]. A variable that isn't set leaves that entry out. */
+function neverMail(env = process.env) {
+  const out = [];
+  for (const f of NEVER_MAIL) {
+    let ok = true;
+    const full = f.replace(/%([^%]+)%/g, (_m, name) => {
+      const key = Object.keys(env).find((k) => k.toLowerCase() === name.toLowerCase());
+      if (!key || !env[key]) { ok = false; return ''; }
+      return env[key];
+    });
+    if (ok) out.push(full);
+  }
+  return out;
+}
 
 const same = (a, b) => path.win32.resolve(a).toLowerCase() === path.win32.resolve(b).toLowerCase();
 const fail = (key, vars = {}) => ({ ok: false, key, vars });
@@ -154,13 +179,16 @@ function selftest(node, file) {
 }
 
 /**
- * Configuration in a project's .agents\ or .agent\, in `cwd` or any folder above it: the first file
- * found, or null. A tree too big to go through counts as found.
+ * Configuration in a project's .agents\, .agent\ or .gemini\, in `cwd` or any folder above it: the
+ * first file found, or null. A tree too big to go through counts as found. The user's own ~\.gemini
+ * (`home`'s, and the real one's when a test gives another home) is the Antigravity editor's, which agy
+ * doesn't use here (it gets ANTIGRAVITY_GEMINI_DIR): not looked at.
  */
-function workspaceConfig(cwd) {
+function workspaceConfig(cwd, home = os.homedir()) {
   let dir = path.win32.resolve(cwd);
   for (;;) {
-    for (const sub of ['.agents', '.agent']) {
+    for (const sub of ['.agents', '.agent', '.gemini']) {
+      if (sub === '.gemini' && (same(dir, home) || same(dir, os.homedir()))) continue;
       const root = path.join(dir, sub);
       let st;
       try { st = fs.statSync(root); } catch { continue; }
@@ -209,9 +237,9 @@ function unsafeSettings(file) {
  * Whether an agy session may start in `cwd`: { ok: true, agy, status } (status: our status hooks are
  * set up), or { ok: false, key, vars } (an i18n key under agy.*, with what failed).
  */
-async function checkAgy({ cwd, agyPath = '', ...where } = {}) {
+async function checkAgy({ cwd, ...where } = {}) {
   const p = places(where);
-  const agy = agyPath || p.agy;
+  const agy = p.agy; // only where its installer puts it, the path the guard's manifest pins
   if (!path.win32.isAbsolute(agy) || !isFile(agy)) return fail('agy.notFound', { path: agy });
   if (!isFile(p.node)) return fail('agy.noNode', { path: p.node });
 
@@ -231,7 +259,11 @@ async function checkAgy({ cwd, agyPath = '', ...where } = {}) {
   const hooks = readHooks(p.hooksJson);
   if (hooks.error) return fail('agy.badHooks', { why: hooks.error });
   for (const h of hooks.handlers) {
-    if (!filesIn(h.command, locals).length) return fail('agy.badHooks', { why: `hook "${h.hook}" (${h.event}) runs something that is not in the manifest` });
+    const files = filesIn(h.command, locals);
+    if (!files.length) return fail('agy.badHooks', { why: `hook "${h.hook}" (${h.event}) runs something that is not in the manifest` });
+    if (files.some((e) => e.name.toLowerCase() === SHIM) && !SHIM_EVENTS.has(h.event)) {
+      return fail('agy.badHooks', { why: `hook "${h.hook}" runs the app's relay in ${h.event}` });
+    }
   }
   const guards = new Map();
   for (const h of hooks.handlers) {
@@ -257,7 +289,7 @@ async function checkAgy({ cwd, agyPath = '', ...where } = {}) {
   try {
     if (fs.readdirSync(p.plugins).length) return fail('agy.plugins', { dir: p.plugins });
   } catch { /* none */ }
-  const ws = workspaceConfig(cwd);
+  const ws = workspaceConfig(cwd, p.home);
   if (ws) return fail('agy.workspaceConfig', { file: ws });
   const unsafe = unsafeSettings(p.agySettings);
   if (unsafe) return fail('agy.unsafeSettings', { why: unsafe });
@@ -283,4 +315,4 @@ function agyEnv(base, pipe, geminiDir) {
   return env;
 }
 
-module.exports = { checkAgy, places, pipeName, agyEnv, readManifest, readHooks, workspaceConfig, unsafeSettings, HOOKS_DIR, NODE, SHIM, MANIFEST };
+module.exports = { checkAgy, places, pipeName, agyEnv, neverMail, NEVER_MAIL, readManifest, readHooks, workspaceConfig, unsafeSettings, HOOKS_DIR, NODE, SHIM, MANIFEST };

@@ -24,7 +24,7 @@ const { adminContext } = require('./admin');
 const { repliesSinceUser } = require('./claude-history');
 const reminders = require('./reminders');
 const { cardHash, normFolder, LIMITS: DECISION_LIMITS } = require('./decision-log');
-const { agyEnv } = require('./agy');
+const { agyEnv, neverMail } = require('./agy');
 const i18n = require('../shared/i18n');
 
 const ATTENTION = new Set(['permission', 'input', 'done']);
@@ -391,13 +391,7 @@ class SessionManager extends EventEmitter {
         this.setStatus(s, 'busy');
         break;
       }
-      case 'PreToolUse': {
-        const call = input.toolCall && typeof input.toolCall === 'object' ? input.toolCall : {};
-        s.pendingTool = typeof call.name === 'string' ? call.name.slice(0, 200) : '';
-        s.pendingToolName = s.pendingTool;
-        if (s.status !== 'busy') this.setStatus(s, 'busy');
-        break;
-      }
+      // Never PreToolUse: checkAgy() doesn't let the relay be there.
       case 'PostToolUse':
       case 'PostInvocation':
         if (s.status !== 'busy') this.setStatus(s, 'busy');
@@ -451,15 +445,22 @@ class SessionManager extends EventEmitter {
     try { return (this.agy && this.agy.peers ? this.agy.peers() : []).map((f) => normFolder(f)); } catch { return []; }
   }
 
+  /** Whether a session never takes part in messages with agy: administrator ones, and NEVER_MAIL's (agy.js). */
+  mailBarred(x) {
+    if (x.admin) return true;
+    if (!this.neverMailFolders) this.neverMailFolders = new Set(neverMail().map((f) => normFolder(f)));
+    return this.neverMailFolders.has(normFolder(x.cwd));
+  }
+
   /**
    * Who a session may send a message to: an agy session, to the Claude Code sessions whose folder
-   * the user listed; one of those, to the agy sessions. Never an administrator session, never
-   * itself, never agy to agy.
+   * the user listed; one of those, to the agy sessions. Never an administrator session nor one of
+   * NEVER_MAIL's (whatever the list says), never itself, never agy to agy.
    */
   mailTargets(s) {
-    if (!s || s.admin || !this.mail) return [];
+    if (!s || !this.mail || this.mailBarred(s)) return [];
     const peers = this.agyPeerFolders();
-    const all = [...this.sessions.values()].filter((x) => x !== s && !x.admin);
+    const all = [...this.sessions.values()].filter((x) => x !== s && !this.mailBarred(x));
     if (s.kind === 'agy') return all.filter((x) => x.kind !== 'agy' && peers.includes(normFolder(x.cwd)));
     if (!peers.includes(normFolder(s.cwd))) return [];
     // Not one without its status hooks: the app couldn't tell when it's free to type the line in.
