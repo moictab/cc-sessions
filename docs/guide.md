@@ -41,6 +41,25 @@ npm install
 
 The next time you open it you'll have the new version. Your sessions and settings are stored separately, in `%APPDATA%\cc-sessions`, so they're kept. Earlier versions used `%APPDATA%\cc-session-manager`; the app moves that folder by itself the first time.
 
+### Running from a fixed copy
+
+If you work on the app's code (or let an agent do it), running it from the repo means that whatever is in the working folder at the time runs the next time you open it. To avoid that, run it from a copy that holds a single commit and nothing else, and update that copy only to commits you've reviewed:
+
+```powershell
+# once, from the repo (it copies node_modules too)
+node scripts\app-copy.js --create <full commit sha> C:\Users\me\cc-sessions-app
+# then open it once from there; the Start menu shortcut follows it
+& "C:\Users\me\cc-sessions-app\node_modules\electron\dist\electron.exe" "C:\Users\me\cc-sessions-app"
+```
+
+To update it, run the copy's own script with the new commit, then restart the app:
+
+```powershell
+node C:\Users\me\cc-sessions-app\scripts\app-copy.js <full commit sha>
+```
+
+The script doesn't trust git with the result: it checks that the commit, every file and every folder hash to what the sha says, so a tampered `.git` can't make it write anything else. The copy has no `.git`. It keeps its `node_modules` and refuses a commit that changes `package-lock.json` (new dependencies need installing and reviewing on their own). `COMMIT` holds the sha it is on, and `--check` says whether the copy still matches it.
+
 ### Uninstall
 
 Close the app, delete the repo folder and run this in PowerShell:

@@ -39,6 +39,25 @@ npm install
 
 Al volver a abrirla tendrás la versión nueva. Tus sesiones y ajustes se guardan aparte, en `%APPDATA%\cc-sessions`, así que no se pierden. Las versiones anteriores usaban `%APPDATA%\cc-session-manager`: la app mueve esa carpeta sola la primera vez.
 
+### Usarla desde una copia fija
+
+Si trabajas en el código de la app, o dejas que lo haga un agente, ejecutarla desde el repo implica que la próxima vez que la abras correrá lo que haya en ese momento en la carpeta de trabajo. Para evitarlo, ejecútala desde una copia que solo contiene un commit, y actualiza esa copia solo a commits revisados:
+
+```powershell
+# una vez, desde el repo (copia también node_modules)
+node scripts\app-copy.js --create <sha completo del commit> C:\Users\yo\cc-sessions-app
+# y ábrela una vez desde ahí: el acceso del menú Inicio pasa a apuntar a la copia
+& "C:\Users\yo\cc-sessions-app\node_modules\electron\dist\electron.exe" "C:\Users\yo\cc-sessions-app"
+```
+
+Para actualizarla, ejecuta el script de la propia copia con el commit nuevo y reinicia la app:
+
+```powershell
+node C:\Users\yo\cc-sessions-app\scripts\app-copy.js <sha completo del commit>
+```
+
+El script no da por bueno lo que devuelve git: comprueba que el commit, cada fichero y cada carpeta tienen la huella que corresponde a ese sha, así que un `.git` manipulado no puede colarle otra cosa. La copia no tiene `.git`. Conserva su `node_modules` y rechaza un commit que cambie `package-lock.json`, porque las dependencias nuevas se instalan y se revisan aparte. `COMMIT` guarda el sha en el que está, y `--check` dice si la copia sigue coincidiendo con él.
+
 ### Desinstalar
 
 Cierra la app, borra la carpeta del repo y ejecuta esto en PowerShell:
