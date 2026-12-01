@@ -77,8 +77,12 @@ class Settings {
     return this.data;
   }
 
-  /** Merges `patch` section by section ({ terminal: { fontSize: 14 } }) and saves. */
+  /**
+   * Merges `patch` section by section ({ terminal: { fontSize: 14 } }) and saves. The file is read
+   * again first: what was edited in it by hand while the app was running stays.
+   */
   update(patch) {
+    if (fs.existsSync(this.file)) this.data = this.load();
     this.data = normalize({
       terminal: { ...this.data.terminal, ...section(patch, 'terminal') },
       ui: { ...this.data.ui, ...section(patch, 'ui') },
