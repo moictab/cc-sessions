@@ -30,6 +30,7 @@ const GIT = path.join(process.env.ProgramFiles || 'C:\\Program Files', 'Git', 'c
 const KEEP = new Set(['node_modules', 'COMMIT', 'SOURCE']);
 const MODES = new Set(['100644', '100755']);
 const MAX_FILES = 2000;
+const RESERVED = /^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³]|conin\$|conout\$)(\..*)?$/i;
 
 function die(msg) {
   console.error(`app-copy: ${msg}`);
@@ -68,10 +69,31 @@ function readCommit(repo, sha) {
     if (type !== 'blob' || !MODES.has(mode)) die(`${p}: only plain files are allowed (${mode} ${type})`);
     const segs = p.split('/');
     if (segs.some((s) => !s || s === '.' || s === '..' || /[\\:*?"<>|\x00-\x1f]/.test(s) || s.toLowerCase() === '.git')) die(`unsafe path: ${p}`);
+    // What Windows would write somewhere else, or not at all: reserved device names (with or without
+    // an extension) and names ending in a dot or a space (it drops them).
+    if (segs.some((s) => RESERVED.test(s) || /[. ]$/.test(s))) die(`a name Windows can't write as is: ${p}`);
     if (segs.length === 1 && [...KEEP].some((k) => k.toLowerCase() === segs[0].toLowerCase())) die(`the commit has a file named ${p}`);
     if (segs[0].toLowerCase() === 'node_modules' || segs[0].toLowerCase().startsWith('.staging-')) die(`the commit has ${p}`);
     return { path: p, mode, id };
   });
+  // Two paths that only differ in case would be one file on Windows.
+  const seen = new Set();
+  for (const f of files) {
+    const k = f.path.toLowerCase();
+    if (seen.has(k)) die(`two paths that only differ in case: ${f.path}`);
+    seen.add(k);
+  }
+  const dirs = new Map();
+  for (const f of files) {
+    const segs = f.path.split('/');
+    for (let i = 1; i < segs.length; i++) {
+      const d = segs.slice(0, i).join('/');
+      const was = dirs.get(d.toLowerCase());
+      if (was !== undefined && was !== d) die(`two folders that only differ in case: ${was}, ${d}`);
+      dirs.set(d.toLowerCase(), d);
+    }
+  }
+  for (const d of dirs.keys()) if (seen.has(d)) die(`a file and a folder with the same name: ${d}`);
 
   // Contents, all in one go, each checked against its blob id.
   const out = git(repo, ['cat-file', '--batch'], files.map((f) => f.id).join('\n') + '\n');
@@ -187,6 +209,8 @@ function create(sha, dest) {
   fs.cpSync(nm, path.join(dest, 'node_modules'), { recursive: true, verbatimSymlinks: true });
   fs.writeFileSync(path.join(dest, 'SOURCE'), repo + '\n');
   fs.writeFileSync(path.join(dest, 'COMMIT'), sha + '\n');
+  const c = compare(dest, files);
+  if (c.differ.length || c.missing.length || c.extra.length) die(`the copy does not match ${sha}: ${JSON.stringify(c)}`);
   console.log(`app-copy: ${dest} is now ${sha}.`);
   console.log(`Start it once from there (the Start menu shortcut follows): "${path.join(dest, 'node_modules', 'electron', 'dist', 'electron.exe')}" "${dest}"`);
 }

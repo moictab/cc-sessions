@@ -52,10 +52,10 @@ node scripts\app-copy.js --create <full commit sha> C:\Users\me\cc-sessions-app
 & "C:\Users\me\cc-sessions-app\node_modules\electron\dist\electron.exe" "C:\Users\me\cc-sessions-app"
 ```
 
-To update it, run the copy's own script with the new commit, then restart the app:
+To update it, close the app first (the files are swapped one by one, not all at once), then run the copy's own script, from a terminal of your own, with the commit you reviewed, and open the app again from the Start menu:
 
 ```powershell
-node C:\Users\me\cc-sessions-app\scripts\app-copy.js <full commit sha>
+node C:\Users\me\cc-sessions-app\scripts\app-copy.js <full sha of the reviewed commit>
 ```
 
 The script doesn't trust git with the result: it checks that the commit, every file and every folder hash to what the sha says, so a tampered `.git` can't make it write anything else. The copy has no `.git`. It keeps its `node_modules` and refuses a commit that changes `package-lock.json` (new dependencies need installing and reviewing on their own). `COMMIT` holds the sha it is on, and `--check` says whether the copy still matches it.
